@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  validate:
+    name: Validate manifests and scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON and shell syntax
+        run: |
+          jq empty manifest.json prebuilt.json
+          bash -n fireworks-*.sh backend/scripts/*.sh
+
+  backend:
+    name: Build and test Qt6 backend (Arch)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt6 and build tools
+        run: >-
+          pacman -Syu --noconfirm --needed
+          cmake ninja
+          qt6-base qt6-declarative qt6-shadertools qt6-multimedia qt6-multimedia-ffmpeg
+          vulkan-headers
+
+      - name: Configure
+        run: cmake -S backend -B backend/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build backend/build --parallel
+
+      - name: Run CTest suite
+        run: ctest --test-dir backend/build --output-on-failure
